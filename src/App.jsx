@@ -1512,8 +1512,11 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         particleEmitter.emitImpactBurst(player.current.position.x, player.current.position.y + 0.25, player.current.position.z, obstacle.type)
         playerStats.current.lastHitTime = state.clock.elapsedTime
         obstacle.z = 2
-        if (obstacle.type !== 'mousetrap') playerStats.current.hits += 1
-        onCaught(score.current, obstacle.type === 'mousetrap')
+        const isTrap = obstacle.type === 'mousetrap'
+        if (!isTrap) playerStats.current.hits += 1
+        // playerStats.hits resets after the 8s recovery window (see Cat), so it is
+        // the single source of truth for whether this hit is lethal.
+        onCaught(score.current, isTrap, isTrap || playerStats.current.hits >= 2)
         break
       }
 
@@ -1761,7 +1764,6 @@ export default function App() {
   const [best, setBest] = useState(() => readBest())
   const [run, setRun] = useState(0)
   const [settings, setSettings] = useState(DIFFICULTIES.Easy)
-  const hits = useRef(0)
   const comboGaugeRef = useRef(0)
   const comboLastCheeseAtRef = useRef(0)
   const sugarRushRef = useRef(false)
@@ -1843,7 +1845,6 @@ export default function App() {
     sugarRushEndsAtRef.current = 0
     setComboGauge(0)
     setSugarRushTime(0)
-    hits.current = 0
     setRun((value) => value + 1)
     setScreen('playing')
   }
@@ -1858,15 +1859,13 @@ export default function App() {
     setScreen('gameover')
   }
 
-  const caught = (finalScore, instant = false) => {
+  const caught = (finalScore, isTrap = false, lethal = isTrap) => {
     if (isCaught) return
-    const nextHits = hits.current + 1
-    hits.current = nextHits
     setIsCaught(true)
     clearTimeout(catchTimer.current)
-    if (instant || nextHits >= 2) {
+    if (lethal) {
       playGameOverSound()
-      catchTimer.current = setTimeout(() => gameOver(finalScore), instant ? 500 : 1500)
+      catchTimer.current = setTimeout(() => gameOver(finalScore), isTrap ? 500 : 1500)
     } else {
       playFirstHitSound()
       catchTimer.current = setTimeout(() => setIsCaught(false), 1000)
