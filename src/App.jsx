@@ -701,7 +701,7 @@ function Cat({ catRef, playerRef, playerStats, active, isCaught, highQuality }) 
     const elapsed = state.clock.elapsedTime - startTime.current
     const cat = catRef.current
 
-    if (playerStats.current.hits === 1 && state.clock.elapsedTime - playerStats.current.lastHitTime > 8) {
+    if (playerStats.current.hits === 1 && playerStats.current.now - playerStats.current.lastHitTime > 8) {
       // oxlint-disable-next-line react/immutability
       playerStats.current.hits = 0
     }
@@ -1382,7 +1382,9 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
   const lastScore = useRef(0)
   const currentSpeed = useRef(baseSpeed)
   const movementSpeed = useRef(baseSpeed)
-  const playerStats = useRef({ hits: 0, lastHitTime: 0, invincibleUntil: 0 })
+  // `now` is gameplay time in seconds: it only advances while the game is not paused,
+  // so hit cooldown / recovery / milk windows do not drain during pause.
+  const playerStats = useRef({ hits: 0, lastHitTime: -10, invincibleUntil: 0, now: 0 })
   const slidingRef = useRef(false)
   const fpsElapsed = useRef(0)
   const fpsFrames = useRef(0)
@@ -1408,6 +1410,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         fpsFrames.current = 0
       }
     }
+    if (!isPaused) playerStats.current.now += delta
     if (isPaused || isCaught) return
     if (!active) return
     currentSpeed.current = Math.min(currentSpeed.current + delta * 0.4, maxSpeed)
@@ -1459,7 +1462,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
       if (obstacle.type === 'milkBowl' && pickupHit) {
         playMilkSound()
         particleEmitter.emitPowerupPickup(player.current.position.x, player.current.position.y + 0.3, player.current.position.z, 'milk')
-        playerStats.current.invincibleUntil = state.clock.elapsedTime + 5
+        playerStats.current.invincibleUntil = playerStats.current.now + 5
         obstacle.z = 2
         onMilk()
         continue
@@ -1505,12 +1508,12 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         continue
       }
       if (flightModeRef.current || rocketActive) continue
-      if (invincibleTime > 0 || playerStats.current.invincibleUntil > state.clock.elapsedTime) continue
+      if (invincibleTime > 0 || playerStats.current.invincibleUntil > playerStats.current.now) continue
       if (collision) obstacle.nearMissCollided = true
-      if (collision && state.clock.elapsedTime - playerStats.current.lastHitTime > 1.5) {
+      if (collision && playerStats.current.now - playerStats.current.lastHitTime > 1.5) {
         if (obstacle.type === 'mousetrap') playMouseTrapSound()
         particleEmitter.emitImpactBurst(player.current.position.x, player.current.position.y + 0.25, player.current.position.z, obstacle.type)
-        playerStats.current.lastHitTime = state.clock.elapsedTime
+        playerStats.current.lastHitTime = playerStats.current.now
         obstacle.z = 2
         const isTrap = obstacle.type === 'mousetrap'
         if (!isTrap) playerStats.current.hits += 1
@@ -1759,8 +1762,25 @@ export default function App() {
   const [isPaused, setIsPaused] = useState(false)
   const [isCaught, setIsCaught] = useState(false)
   const [theme, setTheme] = useState('day')
-  const catchTimer = useRef()
-  const slipTimer = useRef()
+  // Timeouts that freeze while the game is paused (see the isPaused effect below).
+  const timers = useRef({})
+  const isPausedRef = useRef(false)
+  const startTimer = useCallback((name, fn, ms) => {
+    clearTimeout(timers.current[name]?.id)
+    timers.current[name] = {
+      fn,
+      remaining: ms,
+      startedAt: performance.now(),
+      id: setTimeout(() => {
+        delete timers.current[name]
+        fn()
+      }, ms),
+    }
+  }, [])
+  const clearTimer = useCallback((name) => {
+    clearTimeout(timers.current[name]?.id)
+    delete timers.current[name]
+  }, [])
   const [best, setBest] = useState(() => readBest())
   const [run, setRun] = useState(0)
   const [settings, setSettings] = useState(DIFFICULTIES.Easy)
@@ -1825,7 +1845,7 @@ export default function App() {
 
   const start = (nextSettings = settings) => {
     startAudio()
-    clearTimeout(catchTimer.current)
+    clearTimer('catch')
     setSettings(nextSettings)
     setIsPaused(false)
     setIsCaught(false)
@@ -1834,7 +1854,7 @@ export default function App() {
     setFps(0)
     setInvincibleTime(0)
     setIsSlipping(false)
-    clearTimeout(slipTimer.current)
+    clearTimer('slip')
     setMagnetTime(0)
     setRocketTime(0)
     setMultiplier(1)
@@ -1862,41 +1882,68 @@ export default function App() {
   const caught = (finalScore, isTrap = false, lethal = isTrap) => {
     if (isCaught) return
     setIsCaught(true)
-    clearTimeout(catchTimer.current)
+    clearTimer('catch')
     if (lethal) {
       playGameOverSound()
-      catchTimer.current = setTimeout(() => gameOver(finalScore), isTrap ? 500 : 1500)
+      startTimer('catch', () => gameOver(finalScore), isTrap ? 500 : 1500)
     } else {
       playFirstHitSound()
-      catchTimer.current = setTimeout(() => setIsCaught(false), 1000)
+      startTimer('catch', () => setIsCaught(false), 1000)
     }
   }
 
   useEffect(() => () => {
-    clearTimeout(catchTimer.current)
-    clearTimeout(slipTimer.current)
+    Object.values(timers.current).forEach((timer) => clearTimeout(timer.id))
+    timers.current = {}
   }, [])
 
+  // Freeze every running timeout and the sugar-rush / combo clocks while paused,
+  // then resume them with the time that was left.
   useEffect(() => {
-    if (invincibleTime <= 0) return undefined
+    if (!isPaused) return undefined
+    const pausedAt = performance.now()
+    isPausedRef.current = true
+    Object.values(timers.current).forEach((timer) => {
+      clearTimeout(timer.id)
+      timer.remaining -= pausedAt - timer.startedAt
+    })
+    return () => {
+      isPausedRef.current = false
+      const resumedAt = performance.now()
+      const pausedFor = resumedAt - pausedAt
+      if (sugarRushRef.current) sugarRushEndsAtRef.current += pausedFor
+      comboLastCheeseAtRef.current += pausedFor
+      Object.entries(timers.current).forEach(([name, timer]) => {
+        timer.startedAt = resumedAt
+        timer.id = setTimeout(() => {
+          delete timers.current[name]
+          timer.fn()
+        }, Math.max(0, timer.remaining))
+      })
+    }
+  }, [isPaused])
+
+  useEffect(() => {
+    if (invincibleTime <= 0 || isPaused) return undefined
     const timer = setInterval(() => setInvincibleTime((time) => Math.max(0, time - 1)), 1000)
     return () => clearInterval(timer)
-  }, [invincibleTime])
+  }, [invincibleTime, isPaused])
 
   useEffect(() => {
-    if (magnetTime <= 0) return undefined
+    if (magnetTime <= 0 || isPaused) return undefined
     const timer = setInterval(() => setMagnetTime((time) => Math.max(0, time - 1)), 1000)
     return () => clearInterval(timer)
-  }, [magnetTime])
+  }, [magnetTime, isPaused])
 
   useEffect(() => {
-    if (rocketTime <= 0) return undefined
+    if (rocketTime <= 0 || isPaused) return undefined
     const timer = setInterval(() => setRocketTime((time) => Math.max(0, time - 1)), 1000)
     return () => clearInterval(timer)
-  }, [rocketTime])
+  }, [rocketTime, isPaused])
 
   useEffect(() => {
     const timer = setInterval(() => {
+      if (isPausedRef.current) return
       const now = performance.now()
 
       if (sugarRushRef.current) {
@@ -1927,7 +1974,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (multiplierTime <= 0) return undefined
+    if (multiplierTime <= 0 || isPaused) return undefined
     const timer = setInterval(() => {
       setMultiplierTime((time) => {
         if (time <= 1) {
@@ -1938,7 +1985,7 @@ export default function App() {
       })
     }, 1000)
     return () => clearInterval(timer)
-  }, [multiplierTime])
+  }, [multiplierTime, isPaused])
 
   if (screen === 'menu') {
     return (
@@ -2014,8 +2061,7 @@ export default function App() {
           onCoin={handleCheeseCollected}
           onButter={() => {
             setIsSlipping(true)
-            clearTimeout(slipTimer.current)
-            slipTimer.current = setTimeout(() => setIsSlipping(false), 4000)
+            startTimer('slip', () => setIsSlipping(false), 4000)
           }}
           onMilk={() => setInvincibleTime(5)}
           onMagnet={() => setMagnetTime(8)}
