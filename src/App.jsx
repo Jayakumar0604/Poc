@@ -89,6 +89,14 @@ const chooseSpawnType = () => {
   if (rand > 0.03) return 'magnet'
   return 'rocket'
 }
+// Cap the per-frame time step. On slow GPUs / software rendering (or after a tab switch)
+// a single frame can be 0.5-1s long; obstacles would then jump past the player and get
+// recycled before the collision check ever sees them, so hits are silently missed.
+const MAX_FRAME_DELTA = 0.05
+const clampFrameDelta = ({ clock }) => {
+  const getDelta = clock.getDelta.bind(clock)
+  clock.getDelta = () => Math.min(getDelta(), MAX_FRAME_DELTA)
+}
 const DIFFICULTIES = {
   Easy: { baseSpeed: 3, maxSpeed: 12 },
   Medium: { baseSpeed: 6, maxSpeed: 18 },
@@ -1402,11 +1410,15 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
 
   useFrame((state, delta) => {
     if (showFps) {
-      fpsElapsed.current += delta
+      // Measure FPS in real time: `delta` is clamped (see clampFrameDelta) so it
+      // would overstate the frame rate on slow machines.
+      const nowMs = performance.now()
       fpsFrames.current += 1
-      if (fpsElapsed.current >= 0.5) {
-        onFps(Math.round(fpsFrames.current / fpsElapsed.current))
-        fpsElapsed.current = 0
+      if (fpsElapsed.current === 0) fpsElapsed.current = nowMs
+      const elapsed = (nowMs - fpsElapsed.current) / 1000
+      if (elapsed >= 0.5) {
+        onFps(Math.round(fpsFrames.current / elapsed))
+        fpsElapsed.current = nowMs
         fpsFrames.current = 0
       }
     }
@@ -2038,7 +2050,7 @@ export default function App() {
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#3b2117]">
-      <Canvas shadows={graphicsQuality === 'high'} dpr={graphicsQuality === 'high' ? [1, 1.5] : [1, 1]} camera={{ position: [0, 3.5, 7], fov: 55 }}>
+      <Canvas shadows={graphicsQuality === 'high'} dpr={graphicsQuality === 'high' ? [1, 1.5] : [1, 1]} camera={{ position: [0, 3.5, 7], fov: 55 }} onCreated={clampFrameDelta}>
         <GameScene
           key={run}
           active={screen === 'playing'}
