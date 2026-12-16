@@ -207,14 +207,15 @@ export default function AutoplayDriver({ playerRef, obstaclesRef, coinPositions,
       await api.sleep(0.5)
       const stage = params.stage
       if (stage === 'run') {
-        await s.spawn('mousetrap', 0, 10)
+        // every object in its own clear spot: nothing may stand in front of another one in the same lane
+        await s.spawn('mousetrap', 0, 12)
         await s.spawn('yarn', 1, 15)
         await s.spawn('table', 2, 13)
         await s.spawn('book', 0, 19)
-        await s.spawn('milkBowl', 2, 21)
+        await s.spawn('milkBowl', 0, 6)
         await s.cheese(1, 8)
         await s.cheese(1, 11)
-        await s.cheese(2, 17)
+        await s.cheese(2, 7)
         await sleepMs(900)
       } else if (stage === 'rocket') {
         await s.spawn('rocket', 1, 6)

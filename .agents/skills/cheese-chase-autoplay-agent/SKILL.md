@@ -42,6 +42,10 @@ Long runs: use a generous tool timeout (up to 15 min), or run groups (`traps`, `
 5. **Verify every fix**: re-run the affected check(s), then the **whole** `./play test`, then `npx oxlint` and `npx vite build`. For a bug found by a bot run, re-run that scenario too. Show before and after. If it still fails, say so with the new evidence; never claim success without a passing re-run.
 6. **Report** (format below).
 
+## Check visual WARNs by eye before reporting them
+
+A visibility WARN from `./play look` is only a heuristic. Before you report it: open the screenshot (`autoplay-logs/look-<time>/<id>.png`), crop the object's box (`report.json` has x, y, w, h; `convert in.png -crop WxH+X+Y +repage -scale 400% out.png`) and confirm the object is really there, not hidden behind another object, and really hard to see. Also compare with the Day screenshot. If the object is hidden or the box shows something else, it is a problem of the look scene, not of the game: say so, and fix the scene in `src/autoplay/AutoplayDriver.jsx`. Never propose a visual change from the number alone.
+
 ## Fix yourself (then tell the user)
 
 * A clear bug where the code contradicts the design doc or the game's own rules, with evidence from a log and a reproducing check.

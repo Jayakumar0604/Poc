@@ -114,6 +114,8 @@ Night is **supposed** to be darker and lower in contrast, so one fixed limit for
 | object visible in High but missing in Low | WARN |
 | Night is darker than Day | not judged, only shown ("36/255, 30 % of Day") |
 
+The look scene places every object in its own spot (nothing in front of another in the same lane), otherwise the measured box shows the wrong thing.
+
 *Visibility* of an object = how far its colour is from the surroundings, divided by the surroundings' brightness (a dark background needs less distance to be seen). The object is taken as the 25 % of pixels in its screen box that differ most from the ring around the box. It is a heuristic: the 50 % limit is a choice, not a standard.
 
 Output: `autoplay-logs/look-<time>/report.html` (all screenshots side by side, with the numbers) and `report.json`.
@@ -144,7 +146,8 @@ Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autop
 1. **Invisible obstacles (fixed).** Autoplay logs showed most deaths were on type `empty`: the invisible slots that only reserve room for cheese still collided with the mouse. Check `empty-slot` failed before the fix and passes after it.
 2. **Cheese flood during rocket flight (open).** Up to ~75 cheese alive at once; every bot run that picks up a rocket reports `cheeseFlood`. Likely the cause of lag in flight mode (see the review: 0.3 s spawn timer, 6 cheese per line).
 3. **Short frame hitches (open).** 5–20 frames over 50 ms per minute in High graphics, most around power-up pickups (first-time shaders/effects?). Not analysed yet.
-4. **Milk bowl is hard to see at Night/High** (39 % as visible as in Day): the only WARN left after the relative rule. In Night/Low the foreground cat is a black silhouette that covers the mouse at the start (seen by eye, not measured).
+4. **"Milk bowl hard to see at Night" was a false alarm (corrected).** The look scene had put a table directly in front of the milk bowl (same lane), so the measured box showed the table's back, not the milk. After placing every object in its own clear spot the milk bowl is as visible at Night as in Day (Night 1.59 vs Day 1.53) and the warning is gone. Lesson: a visibility WARN must be confirmed by looking at the cropped region before it is reported.
+5. **The black cat is the cat's artwork, not a night problem.** The cat texture is dark (average 47/255) and the cat looks like a black silhouette in Day too. For the first 4 seconds it runs right behind the mouse and partly covers it (by design). A soft glow was tried on the cat, mouse and milk: the cat stayed black and mouse/milk became about twice as bright as in Day, so it was removed. Making the cat lighter or smaller is a design decision.
 
 ## 8. The QA agent (`./agent`)
 
