@@ -3,7 +3,7 @@
 A **bot that plays the game by itself**, plus automatic checks of every obstacle and power-up, plus screenshot checks for Day / Night and Low / High graphics.
 Same idea as the autoplay in `gd-math-godot`. Running it costs **no AI credits** (it is plain code).
 
-> Status: **implemented** (bot, `./play test`, `./play look`). Not built yet: fast-forward, `?debug=1` panel, the "fairness" scenario (section 9).
+> Status: **implemented** (bot, `./play test`, `./play look`). Not built yet: fast-forward, `?debug=1` panel, the "fairness" scenario (section 10).
 
 ## 1. Commands
 
@@ -146,7 +146,33 @@ Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autop
 3. **Short frame hitches (open).** 5–20 frames over 50 ms per minute in High graphics, most around power-up pickups (first-time shaders/effects?). Not analysed yet.
 4. **Milk bowl is hard to see at Night/High** (39 % as visible as in Day): the only WARN left after the relative rule. In Night/Low the foreground cat is a black silhouette that covers the mouse at the start (seen by eye, not measured).
 
-## 8. Cost
+## 8. The QA agent (`./agent`)
+
+An AI agent that runs the tools above by itself, reads the results, finds out what is really wrong, fixes what is clearly a bug, and tells you. Same idea as `scripts/autoplay_agent.sh` in `gd-math-godot`.
+
+```sh
+./agent                 # everything: tests + "is it playable?" + visual check
+./agent test            # only the obstacle / power-up checks
+./agent play            # only "is the game playable?" (Easy / Medium / Hard)
+./agent look            # only the Day / Night x Low / High screenshots
+./agent test "focus on pause and timers"     # extra instructions
+./agent --dry-run       # show what would be sent, run nothing
+```
+
+What it does: run the tool → **triage** each FAIL / WARN (re-run it, read the log, read the code; bug? weak bot? design question? noise?) → fix only **clear bugs** → re-run the check, the whole `./play test`, lint and build → report.
+
+| It fixes by itself, then tells you | It asks you first |
+|---|---|
+| a clear bug that contradicts the design doc (e.g. invisible hits, timers running during pause), with evidence | difficulty, speed, spawn rates, score, durations, hit rules |
+| a flaky check or a bot strategy mistake | colours, lighting, night brightness, models, effects |
+| a new check for the bug it found (must FAIL before the fix, PASS after) | changing what a check expects, or any change of more than ~30 lines |
+
+**Playability verdict.** It runs the *perfect* and *casual* bots on Easy, Medium and Hard (5 seeds each) and says, per difficulty, **Comfortable / Challenging / Too hard / Unfair**, with the numbers: a perfect bot dying on Easy or Medium means an unfair pattern; a casual bot dying within seconds means too hard. The limits it uses are starting points, not facts. If the game is too hard it says so and asks what you want; it does **not** retune the game itself.
+
+It never commits or pushes; it leaves the changes in the working tree and lists the files. Files: `.agents/skills/cheese-chase-autoplay-agent/SKILL.md` (its instructions), `scripts/autoplay_agent.sh`, `agent`.
+**Cost:** the agent uses AI credits (it reads logs and code). `./play` itself does not.
+
+## 9. Cost
 
 | Task | AI credits |
 |---|---|
@@ -154,7 +180,7 @@ Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autop
 | reading logs / the report yourself | none |
 | asking the AI to analyse logs and fix bugs | yes |
 
-## 9. Not built yet
+## 10. Not built yet
 
 * **Fairness scenario:** the *perfect* bot must survive 120 s on Easy and Medium for several seeds (a death = unavoidable pattern). The runner can do it today with `./play m both 5 --secs 120 --profile perfect`; it is not a named PASS/FAIL scenario yet.
 * **Fast-forward** (like Godot's `time_scale`). Needs game-time timers first. Never speed up by making one frame longer: that brings back the "obstacle jumps through the player" bug.
@@ -162,7 +188,7 @@ Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autop
 * Same seed → identical log is only approximately true (timers still use real time).
 * A bot death is not automatically a game bug: it may be a weak bot. A *perfect*-bot death on Easy is worth a look.
 
-## 10. This machine (GPU)
+## 11. This machine (GPU)
 
 The remote desktop draws WebGL on the CPU (0–1 FPS). The RTX 3060 is reachable through VirtualGL, so `./play` launches the browser as
 `vglrun -d egl google-chrome --use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist ...` (renderer `NVIDIA GeForce RTX 3060`, ~50–60 FPS). Use `--no-gpu` to turn this off.

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Cheese Chase QA agent shortcut. ./agent --help for usage.
+exec "$(dirname "$0")/scripts/autoplay_agent.sh" "$@"
