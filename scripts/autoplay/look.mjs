@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { runPage, LOG_DIR } from './session.mjs'
-import { decodePng, measureImage, regionContrast, imageDifference } from './png.mjs'
+import { decodePng, measureImage, regionVisibility, imageDifference } from './png.mjs'
 
 const STAGES = [
   { id: 'menu', title: 'Main menu', speed: 3 },
@@ -15,6 +15,13 @@ const GRAPHICS = ['low', 'high']
 const RANK = { PASS: 0, WARN: 1, FAIL: 2 }
 const worse = (a, b) => (RANK[b] > RANK[a] ? b : a)
 
+// Rules (see docs/AUTOPLAY.md):
+//  FAIL  nothing rendered (black / one flat colour), or Night looks the same as Day
+//  WARN  an object is much less visible at Night than the same object in Day (below 50 %),
+//        or an object is hard to see even in Day.   Night being darker than Day is expected and is NOT judged.
+const NIGHT_VS_DAY_MIN = 0.5
+const DAY_MIN_VISIBILITY = 0.25
+
 function judge(shot) {
   const notes = []
   let verdict = 'PASS'
@@ -22,13 +29,9 @@ function judge(shot) {
   const m = shot.metrics
   if (m.mean < 6 || m.darkShare > 0.97) add('FAIL', `screen is almost black (brightness ${m.mean.toFixed(0)}/255)`)
   else if (m.topColorShare > 0.9) add('FAIL', `screen is one flat colour (${(m.topColorShare * 100).toFixed(0)}%) - nothing rendered?`)
-  else if (shot.theme === 'night' && m.mean < 20) add('WARN', `very dark (brightness ${m.mean.toFixed(0)}/255)`)
-  // Contrast is a heuristic (the box around an object also contains background), so it only ever warns.
-  // Menu and game-over screens are skipped: the game-over overlay blurs everything behind it.
-  if (shot.stage === 'run' || shot.stage === 'rocket') {
+  if (shot.theme === 'day' && (shot.stage === 'run' || shot.stage === 'rocket')) {
     for (const region of shot.regions) {
-      if (region.contrast === null || region.contrast >= 0.12) continue
-      add('WARN', `${region.name} is hard to see against the background (${(region.contrast * 100).toFixed(0)}% of its pixels differ)`)
+      if (region.name !== 'cheese' && region.rel < DAY_MIN_VISIBILITY) add('WARN', `${region.name} is hard to see even in Day (visibility ${region.rel.toFixed(2)})`)
     }
   }
   return { verdict, notes }
@@ -63,11 +66,30 @@ export async function runLook({ browser, base }) {
         fs.writeFileSync(path.join(dir, shot.image), png)
         shot.img = decodePng(png)
         shot.metrics = measureImage(shot.img)
-        shot.regions = (shot.rawRegions || []).map((r) => ({ ...r, contrast: regionContrast(shot.img, r) }))
+        shot.regions = (shot.rawRegions || []).map((r) => ({ ...r, ...regionVisibility(shot.img, r) })).filter((r) => r.rel !== undefined)
         Object.assign(shot, judge(shot))
         if (run.pageErrors.length) { shot.verdict = 'FAIL'; shot.notes.push(`FAIL: page error: ${run.pageErrors[0]}`) }
-        console.log(`${shot.verdict}  brightness ${shot.metrics.mean.toFixed(0)}`)
+        console.log('captured')
         shots.push(shot)
+      }
+    }
+  }
+
+  // Each object at Night is compared with the SAME object in Day (same stage and graphics).
+  for (const night of shots.filter((s) => s.theme === 'night' && (s.stage === 'run' || s.stage === 'rocket') && s.regions.length)) {
+    const day = shots.find((s) => s.stage === night.stage && s.graphics === night.graphics && s.theme === 'day')
+    if (!day) continue
+    night.brightnessVsDay = night.metrics.mean / day.metrics.mean
+    const seen = {}
+    for (const region of night.regions) {
+      const index = seen[region.name] = (seen[region.name] ?? -1) + 1
+      const same = day.regions.filter((r) => r.name === region.name)[index]
+      if (!same) { night.verdict = worse(night.verdict, 'WARN'); night.notes.push(`WARN: ${region.name} found at Night but not in Day`); continue }
+      if (same.rel < 0.05) continue
+      region.vsDay = region.rel / same.rel
+      if (region.vsDay < NIGHT_VS_DAY_MIN && region.name !== 'cheese') {
+        night.verdict = worse(night.verdict, 'WARN')
+        night.notes.push(`WARN: ${region.name} is only ${(region.vsDay * 100).toFixed(0)}% as visible as in Day (Night ${region.rel.toFixed(2)} vs Day ${same.rel.toFixed(2)})`)
       }
     }
   }
@@ -97,6 +119,11 @@ export async function runLook({ browser, base }) {
   }
 
   writeReport(dir, shots, compare, lowHigh)
+  console.log('\nFinal verdicts (after comparing Night with Day):')
+  for (const shot of shots) {
+    console.log(`  ${shot.id.padEnd(22)}${shot.verdict.padEnd(6)}brightness ${shot.metrics.mean.toFixed(0)}${shot.brightnessVsDay ? ` (${(shot.brightnessVsDay * 100).toFixed(0)}% of Day)` : ''}`)
+    for (const note of shot.notes) console.log(`      ${note}`)
+  }
   const counts = { PASS: 0, WARN: 0, FAIL: 0 }
   for (const shot of shots) counts[shot.verdict]++
   return { dir, shots, counts }
@@ -110,10 +137,11 @@ function writeReport(dir, shots, compare, lowHigh) {
     const cells = THEMES.flatMap((theme) => GRAPHICS.map((graphics) => {
       const s = shots.find((x) => x.id === `${stage.id}-${theme}-${graphics}`)
       if (!s) return ''
-      const regions = s.regions.filter((r) => r.contrast !== null).map((r) => `${r.name} ${(r.contrast * 100).toFixed(0)}%`).join(' · ')
+      const regions = s.regions.filter((r) => r.name !== 'cheese').map((r) => `${r.name} ${r.rel.toFixed(2)}${r.vsDay !== undefined ? ` (${(r.vsDay * 100).toFixed(0)}% of Day)` : ''}`).join(' · ')
+      const brightness = `brightness ${s.metrics.mean.toFixed(0)}/255${s.brightnessVsDay ? ` (${(s.brightnessVsDay * 100).toFixed(0)}% of Day)` : ''}`
       return `<td><div class="tag" style="background:${colour[s.verdict]}">${s.verdict}</div> <b>${theme} / ${graphics}</b>
         <a href="${s.image}"><img src="${s.image}" loading="lazy"></a>
-        <div class="m">brightness ${s.metrics.mean.toFixed(0)}/255${regions ? `<br>distinct from background: ${esc(regions)}` : ''}</div>
+        <div class="m">${brightness}${regions ? `<br>visibility: ${esc(regions)}` : ''}</div>
         ${s.notes.map((n) => `<div class="n">${esc(n)}</div>`).join('')}</td>`
     })).join('')
     return `<h2>${esc(stage.title)}</h2><table><tr>${cells}</tr></table>`
@@ -127,6 +155,7 @@ td{background:#2a2522;padding:8px;vertical-align:top;border-radius:6px}img{width
 .m{color:#bbb;font-size:12px}.n{color:#ffb74d;font-size:12px;margin-top:4px}h2{margin:22px 0 0}</style>
 <h1>Cheese Chase: visual check</h1>
 <p><b>${counts.PASS || 0} PASS · ${counts.WARN || 0} WARN · ${counts.FAIL || 0} FAIL</b> (${shots.length} screenshots). Numbers only say "visible / not broken"; whether it <i>looks good</i> is for your eyes.</p>
+<p class="m"><b>How to read it.</b> Night is expected to be darker than Day, so brightness is shown but not judged. <b>Visibility</b> = how far an object's colour is from its surroundings, relative to the surroundings' brightness (higher = easier to see). At Night each object is compared with the <i>same</i> object in Day (same screen, same graphics): WARN below 50 % of Day. FAIL only when nothing is drawn or Night looks identical to Day.</p>
 <p class="m">Day vs Night difference (must be ≥ 6): ${esc(dayNight)}<br>Low vs High difference (information): ${esc(lh)}</p>
 ${rows}`
   fs.writeFileSync(path.join(dir, 'report.html'), html)

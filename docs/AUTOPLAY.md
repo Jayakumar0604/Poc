@@ -103,12 +103,18 @@ Gameplay is the same at night; only the picture changes, so the bot's result can
 * stages: main menu · running (trap, yarn, table, book, milk, cheese) · rocket flight · game over
 * each stage in Day/Low, Day/High, Night/Low, Night/High (16 screenshots)
 
+Night is **supposed** to be darker and lower in contrast, so one fixed limit for Day and Night would be unfair. The rules are therefore relative:
+
 | Check | Result |
 |---|---|
-| almost black or one flat colour (nothing rendered) | FAIL |
+| almost black, or one flat colour (nothing rendered) | FAIL |
 | Day looks the same as Night (theme not applied) | FAIL |
-| very dark at night; an object hard to see against its background | WARN |
+| an object at Night is **less than 50 %** as visible as the *same object* in Day (same screen, same graphics) | WARN |
+| an object is hard to see even in Day | WARN |
 | object visible in High but missing in Low | WARN |
+| Night is darker than Day | not judged, only shown ("36/255, 30 % of Day") |
+
+*Visibility* of an object = how far its colour is from the surroundings, divided by the surroundings' brightness (a dark background needs less distance to be seen). The object is taken as the 25 % of pixels in its screen box that differ most from the ring around the box. It is a heuristic: the 50 % limit is a choice, not a standard.
 
 Output: `autoplay-logs/look-<time>/report.html` (all screenshots side by side, with the numbers) and `report.json`.
 Numbers say "visible / not broken". Whether it **looks good** is for your eyes: open the report once.
@@ -138,7 +144,7 @@ Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autop
 1. **Invisible obstacles (fixed).** Autoplay logs showed most deaths were on type `empty`: the invisible slots that only reserve room for cheese still collided with the mouse. Check `empty-slot` failed before the fix and passes after it.
 2. **Cheese flood during rocket flight (open).** Up to ~75 cheese alive at once; every bot run that picks up a rocket reports `cheeseFlood`. Likely the cause of lag in flight mode (see the review: 0.3 s spawn timer, 6 cheese per line).
 3. **Short frame hitches (open).** 5–20 frames over 50 ms per minute in High graphics, most around power-up pickups (first-time shaders/effects?). Not analysed yet.
-4. **Night looks dim (to judge by eye).** In Night/Low the foreground cat is a black silhouette that covers the mouse at the start, and several objects have low contrast. `./play look` flags it as WARN.
+4. **Milk bowl is hard to see at Night/High** (39 % as visible as in Day): the only WARN left after the relative rule. In Night/Low the foreground cat is a black silhouette that covers the mouse at the start (seen by eye, not measured).
 
 ## 8. Cost
 

@@ -73,9 +73,13 @@ export function measureImage(img) {
 
 const median = (values) => values.sort((a, b) => a - b)[values.length >> 1]
 
-// How much does a region stand out from the pixels around it?
-// Returns the share of pixels inside the rectangle whose colour differs clearly from the surrounding ring.
-export function regionContrast(img, rect) {
+// How visible is an object? `rect` is the box the game reports for it.
+//  - background colour = median colour of a ring around the box
+//  - the object = the 25 % of pixels inside the box that differ most from that background
+//  - dist = how far (0-255 colour units) those pixels are from the background
+//  - rel  = dist / (background brightness + 10): a dark background needs less distance to be seen,
+//           so Day and Night can be compared fairly (rel is "distance relative to the surroundings")
+export function regionVisibility(img, rect) {
   const { width, height, data } = img
   const pad = Math.max(12, Math.round(Math.max(rect.w, rect.h) * 0.5))
   const x0 = Math.max(0, rect.x - pad), y0 = Math.max(0, rect.y - pad)
@@ -90,16 +94,19 @@ export function regionContrast(img, rect) {
   }
   if (!rs.length) return null
   const ring = [median(rs), median(gs), median(bs)]
-  let differing = 0, total = 0
+  const distances = []
   for (let y = Math.max(0, rect.y); y < Math.min(height, rect.y + rect.h); y++) {
     for (let x = Math.max(0, rect.x); x < Math.min(width, rect.x + rect.w); x++) {
       const o = (y * width + x) * 4
-      const distance = Math.hypot(data[o] - ring[0], data[o + 1] - ring[1], data[o + 2] - ring[2])
-      if (distance > 30) differing++
-      total++
+      distances.push(Math.hypot(data[o] - ring[0], data[o + 1] - ring[1], data[o + 2] - ring[2]))
     }
   }
-  return total ? differing / total : null
+  if (!distances.length) return null
+  distances.sort((a, b) => b - a)
+  const top = distances.slice(0, Math.max(1, Math.floor(distances.length * 0.25)))
+  const dist = top.reduce((a, b) => a + b, 0) / top.length
+  const backgroundBrightness = luminance(ring[0], ring[1], ring[2])
+  return { dist, backgroundBrightness, rel: dist / (backgroundBrightness + 10) }
 }
 
 // Mean absolute difference between two images (0-255), sampled.
