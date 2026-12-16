@@ -1481,6 +1481,8 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
     pickupBounds.copy(playerBounds).expandByScalar(0.28)
 
     for (const obstacle of obstacles.current) {
+      // 'empty' slots only reserve room for cheese: there is nothing to see, so nothing may hit the mouse
+      if (obstacle.type === 'empty') continue
       let pickupHit = false
       let collision = false
       let nearMissDistance = Infinity
