@@ -417,7 +417,7 @@ function MenuDecor() {
   )
 }
 
-function Mouse({ playerRef, active, cinematic, magnetActive = false, rocketActive = false, isSlipping = false, flightModeRef, slidingRef, highQuality }) {
+function Mouse({ playerRef, active, cinematic, magnetActive = false, rocketActive = false, isSlipping = false, isSlippingRef, flightModeRef, slidingRef, highQuality }) {
   const mouseRef = useRef()
   const tailRef = useRef()
   const velocity = useRef(0)
@@ -477,7 +477,7 @@ function Mouse({ playerRef, active, cinematic, magnetActive = false, rocketActiv
         ducking.current = true
         setDuck(true)
       }
-      if (['a', 'd', 'arrowleft', 'arrowright'].includes(key) && !isSlipping) {
+      if (['a', 'd', 'arrowleft', 'arrowright'].includes(key) && !isSlippingRef.current) {
         const direction = key === 'a' || key === 'arrowleft' ? -1 : 1
         targetX.current = Math.max(LANES[0], Math.min(LANES[2], targetX.current + direction * LANE_STEP))
       }
@@ -494,7 +494,7 @@ function Mouse({ playerRef, active, cinematic, magnetActive = false, rocketActiv
       window.removeEventListener('keydown', move)
       window.removeEventListener('keyup', stopDuck)
     }
-  }, [active, isSlipping, playerRef, setDuck])
+  }, [active, isSlipping, isSlippingRef, playerRef, setDuck])
 
   useFrame((state, delta) => {
     if (!active || !mouseRef.current) return
@@ -1421,7 +1421,7 @@ function Environment({ active, speedRef }) {
   )
 }
 
-function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseSpeed, maxSpeed, multiplier = 1, invincibleTime, isSlipping, magnetActive, sugarRushActive = false, rocketActive, highQuality, showFps, onFps, onScore, onCaught, onButter, onMilk, onMagnet, onRocket, onMultiplier, onCoin }) {
+function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseSpeed, maxSpeed, multiplier = 1, invincibleTime, isSlipping, isSlippingRef, magnetActive, sugarRushActive = false, rocketActive, highQuality, showFps, onFps, onScore, onCaught, onButter, onMilk, onMagnet, onRocket, onMultiplier, onCoin }) {
   const player = useRef()
   const cat = useRef()
   const obstacles = useRef([])
@@ -1623,6 +1623,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         magnetActive={magnetActive}
         rocketActive={rocketActive}
         isSlipping={isSlipping}
+        isSlippingRef={isSlippingRef}
         flightModeRef={flightModeRef}
         slidingRef={slidingRef}
         highQuality={highQuality}
@@ -1831,6 +1832,7 @@ export default function App() {
   const [graphicsQuality, setGraphicsQuality] = useState(() => readGraphicsQuality())
   const [invincibleTime, setInvincibleTime] = useState(0)
   const [isSlipping, setIsSlipping] = useState(false)
+  const isSlippingRef = useRef(false)
   const [magnetTime, setMagnetTime] = useState(0)
   const [rocketTime, setRocketTime] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
@@ -1933,6 +1935,7 @@ export default function App() {
     setFps(0)
     setInvincibleTime(0)
     setIsSlipping(false)
+    isSlippingRef.current = false
     clearTimer('slip')
     setMagnetTime(0)
     setRocketTime(0)
@@ -2167,6 +2170,7 @@ export default function App() {
           multiplier={multiplier}
           invincibleTime={invincibleTime}
           isSlipping={isSlipping}
+          isSlippingRef={isSlippingRef}
           magnetActive={magnetTime > 0}
           sugarRushActive={sugarRushTime > 0}
           rocketActive={rocketTime > 0}
@@ -2176,8 +2180,12 @@ export default function App() {
           onScore={setScore}
           onCoin={handleCheeseCollected}
           onButter={() => {
+            isSlippingRef.current = true
             setIsSlipping(true)
-            startTimer('slip', () => setIsSlipping(false), 4000)
+            startTimer('slip', () => {
+              isSlippingRef.current = false
+              setIsSlipping(false)
+            }, 4000)
           }}
           onMilk={() => setInvincibleTime(5)}
           onMagnet={() => setMagnetTime(8)}
