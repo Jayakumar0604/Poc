@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Cheese Chase autoplay shortcut. ./play --help for usage.
+cd "$(dirname "$0")" || exit 1
+exec node scripts/autoplay.mjs "$@"

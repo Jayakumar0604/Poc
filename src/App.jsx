@@ -39,6 +39,8 @@ import { RocketThrust, FlightSpeedStreaks, MagnetFluxParticles, CatChaseAura } f
 import WindSpeedOverlay from './components/WindSpeedOverlay'
 import BreakableToyObstacle from './components/BreakableToyObstacle'
 import MultiplierPickup from './components/MultiplierPickup'
+import AutoplayDriver from './autoplay/AutoplayDriver'
+import { LANE_X, anomaly, bridge, emit, log as autoplayLog, manualSpawn, onGameOver, params as autoplayParams, markReady, setApp, setGameTime } from './autoplay/core'
 
 const KEY = 'endless-runner-high-score'
 const FPS_KEY = 'show-fps-counter'
@@ -95,7 +97,11 @@ const chooseSpawnType = () => {
 const MAX_FRAME_DELTA = 0.05
 const clampFrameDelta = ({ clock }) => {
   const getDelta = clock.getDelta.bind(clock)
-  clock.getDelta = () => Math.min(getDelta(), MAX_FRAME_DELTA)
+  clock.getDelta = () => {
+    const raw = getDelta()
+    if (autoplayLog && raw > MAX_FRAME_DELTA) autoplayLog.counters.bigDelta += 1
+    return Math.min(raw, MAX_FRAME_DELTA)
+  }
 }
 const DIFFICULTIES = {
   Easy: { baseSpeed: 3, maxSpeed: 12 },
@@ -104,7 +110,7 @@ const DIFFICULTIES = {
 }
 const readBest = () => Number(localStorage.getItem(KEY)) || 0
 const readFpsPreference = () => localStorage.getItem(FPS_KEY) !== 'false'
-const readGraphicsQuality = () => localStorage.getItem(GRAPHICS_QUALITY_KEY) === 'low' ? 'low' : 'high'
+const readGraphicsQuality = () => autoplayParams.graphics ?? (localStorage.getItem(GRAPHICS_QUALITY_KEY) === 'low' ? 'low' : 'high')
 const shrinkBox = (box, scale = COLLISION_BOX_SCALE) => {
   const x = (box.max.x - box.min.x) * (1 - scale) / 2
   const y = (box.max.y - box.min.y) * (1 - scale) / 2
@@ -506,6 +512,7 @@ function Mouse({ playerRef, active, cinematic, magnetActive = false, rocketActiv
     const flightMode = rocketActive || recoveringFromFlight.current
     flightModeRef.current = flightMode
     slidingRef.current = !flightMode && grounded.current && ducking.current
+    if (autoplayLog) Object.assign(player.userData, { targetX: targetX.current, grounded: grounded.current, sliding: slidingRef.current, flying: flightMode })
 
     if (flightMode) {
       const targetY = rocketActive ? FLIGHT_Y : MOUSE_GROUND_Y
@@ -896,6 +903,7 @@ function Obstacles({ obstaclesRef, active, speedRef, playerRef, coinPositions, c
       item.multiplierCollected = false
       item.butterTriggered = false
     })
+    if (manualSpawn) items.forEach((item) => { item.type = 'empty'; item.z = -1e6 })
     obstaclesRef.current = items
     return () => { obstaclesRef.current = [] }
   }, [items, obstaclesRef])
@@ -903,7 +911,7 @@ function Obstacles({ obstaclesRef, active, speedRef, playerRef, coinPositions, c
   useFrame((state, delta) => {
     if (!active) return
 
-    if (state.clock.elapsedTime - lastButterSpawnTime.current >= 40) {
+    if (!manualSpawn && state.clock.elapsedTime - lastButterSpawnTime.current >= 40) {
       const butter = items.find((item) => item.z < playerRef.current.position.z - 30) || items[0]
       let butterZ = playerRef.current.position.z - 80
       while (
@@ -924,7 +932,14 @@ function Obstacles({ obstaclesRef, active, speedRef, playerRef, coinPositions, c
     items.forEach((item, index) => {
       const mesh = refs.current[index]
       item.z += delta * speedRef.current
+      if (manualSpawn && item.z > 5 && item.z < 1e5) {
+        // test / look mode: do not respawn, park the slot until a test needs it
+        item.type = 'empty'
+        item.z = -1e6
+        item.object = null
+      }
       if (item.z > 5) {
+        if (autoplayLog && item.z - delta * speedRef.current < -1 && item.type !== 'empty') anomaly('tunnel', { type: item.type, x: item.x })
         item.object?.userData.resetScatter?.()
         item.object?.userData.resetMultiplier?.()
         let z = playerRef.current.position.z - 80
@@ -1195,7 +1210,7 @@ function makeCoinLine(obstacles, positions, nextId, coinsSpawned, playerRef, sta
   return result
 }
 
-function CoinSpawner({ active, speedRef, obstaclesRef, playerRef, positionsRef, cheeseRequests, magnetActive, sugarRushActive, rocketActive, multiplier, onCoin }) {
+function CoinSpawner({ coinApi, active, speedRef, obstaclesRef, playerRef, positionsRef, cheeseRequests, magnetActive, sugarRushActive, rocketActive, multiplier, onCoin }) {
   const [coins, setCoins] = useState([])
   const live = useRef([])
   const positions = positionsRef
@@ -1233,8 +1248,29 @@ function CoinSpawner({ active, speedRef, obstaclesRef, playerRef, positionsRef, 
     wasFlightMode.current = rocketActive
   }, [rocketActive, positions])
 
+  useEffect(() => {
+    if (!coinApi) return
+    // oxlint-disable-next-line react/immutability
+    coinApi.current = {
+      // test / look mode: put one cheese exactly where the test wants it
+      spawn: (lane, ahead, airborne, tier) => {
+        const coin = {
+          id: nextId.current++,
+          x: LANE_X[lane],
+          y: airborne ? CHEESE_AIRBORNE_Y : CHEESE_GROUND_Y,
+          z: playerRef.current.position.z - ahead,
+          isAirborne: airborne,
+          tier,
+          value: CHEESE_TIERS[tier].points,
+        }
+        positions.current.set(coin.id, { x: coin.x, z: coin.z, isAirborne: airborne, value: coin.value })
+        commit([...live.current, coin])
+      },
+    }
+  })
+
   useFrame((_, delta) => {
-    if (!active) return
+    if (!active || manualSpawn) return
     timer.current -= delta
     if (timer.current > 0) return
     if (!rocketActive && cheeseRequests.current === 0 && live.current.length === 0) {
@@ -1251,7 +1287,7 @@ function CoinSpawner({ active, speedRef, obstaclesRef, playerRef, positionsRef, 
       // oxlint-disable-next-line react/immutability
       cheeseRequests.current -= 1
     }
-    line.forEach((coin) => positions.current.set(coin.id, { x: coin.x, z: coin.z }))
+    line.forEach((coin) => positions.current.set(coin.id, { x: coin.x, z: coin.z, isAirborne: coin.isAirborne, value: coin.value }))
     commit([...live.current, ...line])
     timer.current = rocketActive ? 0.3 : 0.5
   })
@@ -1269,7 +1305,10 @@ function CoinSpawner({ active, speedRef, obstaclesRef, playerRef, positionsRef, 
       multiplier={multiplier}
       onCollect={(id, value) => { remove(id); onCoin(value) }}
       onRemove={remove}
-      onMove={(id, x, z) => positions.current.set(id, { x, z })}
+      onMove={(id, x, z) => {
+        const entry = positions.current.get(id)
+        if (entry) { entry.x = x; entry.z = z }
+      }}
     />
   ))
 }
@@ -1402,6 +1441,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
   const playerBounds = useMemo(() => new Box3(), [])
   const pickupBounds = useMemo(() => new Box3(), [])
   const obstacleBounds = useMemo(() => new Box3(), [])
+  const coinApi = useRef(null)
   const nearMissRef = useRef({ remaining: 0, duration: NEAR_MISS_DURATION, cooldown: 0, seed: 0 })
 
   useEffect(() => {
@@ -1423,6 +1463,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
       }
     }
     if (!isPaused) playerStats.current.now += delta
+    if (autoplayLog) setGameTime(playerStats.current.now)
     if (isPaused || isCaught) return
     if (!active) return
     currentSpeed.current = Math.min(currentSpeed.current + delta * 0.4, maxSpeed)
@@ -1476,6 +1517,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         particleEmitter.emitPowerupPickup(player.current.position.x, player.current.position.y + 0.3, player.current.position.z, 'milk')
         playerStats.current.invincibleUntil = playerStats.current.now + 5
         obstacle.z = 2
+        emit('pickup', { type: 'milkBowl' })
         onMilk()
         continue
       }
@@ -1483,6 +1525,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         playMagnetSound()
         particleEmitter.emitPowerupPickup(player.current.position.x, player.current.position.y + 0.3, player.current.position.z, 'magnet')
         obstacle.z = 2
+        emit('pickup', { type: 'magnet' })
         onMagnet()
         continue
       }
@@ -1490,6 +1533,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         playRocketTakeSound()
         particleEmitter.emitPowerupPickup(player.current.position.x, player.current.position.y + 0.3, player.current.position.z, 'rocket')
         obstacle.z = 2
+        emit('pickup', { type: 'rocket' })
         onRocket()
         continue
       }
@@ -1498,6 +1542,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
           obstacle.multiplierCollected = true
           obstacle.object?.userData.collectMultiplier?.()
           obstacle.z = 2
+          emit('pickup', { type: obstacle.type })
           onMultiplier(obstacle.type === 'multiplier3' ? 3 : 2)
         }
         continue
@@ -1508,6 +1553,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
           obstacle.butterTriggered = true
           obstacle.z = 2
           playButterSound()
+          emit('pickup', { type: 'butter' })
           onButter()
         }
         continue
@@ -1515,6 +1561,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
       if (obstacle.type === 'toy') {
         if (collision && !obstacle.toyBroken) {
           obstacle.toyBroken = true
+          emit('toy_broken', {})
           obstacle.object?.userData.triggerScatter?.()
         }
         continue
@@ -1531,7 +1578,9 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         if (!isTrap) playerStats.current.hits += 1
         // playerStats.hits resets after the 8s recovery window (see Cat), so it is
         // the single source of truth for whether this hit is lethal.
-        onCaught(score.current, isTrap, isTrap || playerStats.current.hits >= 2)
+        const lethal = isTrap || playerStats.current.hits >= 2
+        emit('hit', { type: obstacle.type, hits: playerStats.current.hits, lethal })
+        onCaught(score.current, isTrap, lethal, obstacle.type)
         break
       }
 
@@ -1546,6 +1595,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
           nearMissRef.current.remaining = NEAR_MISS_DURATION
           nearMissRef.current.cooldown = NEAR_MISS_COOLDOWN
           nearMissRef.current.seed = state.clock.elapsedTime * 17.31 + obstacle.x * 3.7
+          emit('near_miss', { type: obstacle.type })
           playSwooshSound()
         }
       }
@@ -1586,7 +1636,19 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         onRocket={onRocket}
         highQuality={highQuality}
       />
+      {autoplayParams.enabled && (
+        <AutoplayDriver
+          playerRef={player}
+          obstaclesRef={obstacles}
+          coinPositions={coinPositions}
+          speedRef={movementSpeed}
+          playerStats={playerStats}
+          coinApi={coinApi}
+          flags={{ rocketActive, magnetActive, invincibleTime, isSlipping, sugarRushActive }}
+        />
+      )}
       <CoinSpawner
+        coinApi={coinApi}
         active={active && !isPaused && !isCaught}
         speedRef={movementSpeed}
         obstaclesRef={obstacles}
@@ -1755,6 +1817,8 @@ function UIOverlay({ score, coinCount, fps, showFps, soundEnabled, onToggleSound
   )
 }
 
+let autoplayStarted = false
+
 export default function App() {
   const [screen, setScreen] = useState('menu')
   const [score, setScore] = useState(0)
@@ -1773,7 +1837,7 @@ export default function App() {
   const [sugarRushTime, setSugarRushTime] = useState(0)
   const [isPaused, setIsPaused] = useState(false)
   const [isCaught, setIsCaught] = useState(false)
-  const [theme, setTheme] = useState('day')
+  const [theme, setTheme] = useState(autoplayParams.theme ?? 'day')
   // Timeouts that freeze while the game is paused (see the isPaused effect below).
   const timers = useRef({})
   const isPausedRef = useRef(false)
@@ -1836,6 +1900,7 @@ export default function App() {
   }
 
   const handleCheeseCollected = useCallback((value) => {
+    emit('cheese', { value })
     playCheeseCollectSound()
     setCoinCount((total) => total + value)
 
@@ -1883,6 +1948,7 @@ export default function App() {
 
   const gameOver = (finalScore) => {
     const final = Math.floor(finalScore)
+    onGameOver({ score: final, cause: bridge.app.cause })
     const nextBest = Math.max(best, final)
     setScore(final)
     setBest(nextBest)
@@ -1891,8 +1957,9 @@ export default function App() {
     setScreen('gameover')
   }
 
-  const caught = (finalScore, isTrap = false, lethal = isTrap) => {
+  const caught = (finalScore, isTrap = false, lethal = isTrap, cause = 'unknown') => {
     if (isCaught) return
+    setApp({ cause })
     setIsCaught(true)
     clearTimer('catch')
     if (lethal) {
@@ -1933,6 +2000,41 @@ export default function App() {
         }, Math.max(0, timer.remaining))
       })
     }
+  }, [isPaused])
+
+  // ---- autoplay: start by itself, publish app state for the bot / checks ---------------------------
+  useEffect(() => {
+    if (!autoplayParams.enabled || autoplayStarted) return
+    autoplayStarted = true
+    if (autoplayParams.mode === 'look' && autoplayParams.stage === 'menu') {
+      setTimeout(markReady, 3500)
+      return
+    }
+    const preset = DIFFICULTIES[autoplayParams.difficulty]
+    const fixedSpeed = autoplayParams.mode !== 'bot'
+    start(fixedSpeed
+      ? { baseSpeed: autoplayParams.speed, maxSpeed: autoplayParams.speed, difficulty: 'Test' }
+      : { ...preset, difficulty: autoplayParams.difficulty })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const powerState = useRef({})
+  useEffect(() => {
+    if (!autoplayParams.enabled) return
+    setApp({
+      screen, paused: isPaused, caught: isCaught, score, coinCount, graphics: graphicsQuality, theme,
+      rocketTime, magnetTime, invincibleTime, multiplier, multiplierTime, sugarRushTime, isSlipping,
+      toggleGraphics: toggleGraphicsQuality,
+    })
+    const now = { rocket: rocketTime > 0, magnet: magnetTime > 0, milk: invincibleTime > 0, multiplier: multiplierTime > 0, sugarRush: sugarRushTime > 0, slip: isSlipping }
+    for (const [name, active] of Object.entries(now)) {
+      if (powerState.current[name] !== undefined && powerState.current[name] !== active) emit('powerup', { name, active })
+      powerState.current[name] = active
+    }
+  })
+  useEffect(() => {
+    if (autoplayParams.enabled && screen === 'playing') emit(isPaused ? 'paused' : 'resumed', { rocketTime, magnetTime, invincibleTime, multiplierTime })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPaused])
 
   useEffect(() => {

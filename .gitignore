@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Autoplay output
+autoplay-logs/*
+!autoplay-logs/README.txt

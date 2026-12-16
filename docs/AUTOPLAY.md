@@ -1,271 +1,163 @@
 # Cheese Chase — Autoplay
 
-> **Status: design only. Nothing here is built yet.**
-> Based on the autoplay in `gd-math-godot` (same idea, different engine).
+A **bot that plays the game by itself**, plus automatic checks of every obstacle and power-up, plus screenshot checks for Day / Night and Low / High graphics.
+Same idea as the autoplay in `gd-math-godot`. Running it costs **no AI credits** (it is plain code).
 
-## 1. What it is
+> Status: **implemented** (bot, `./play test`, `./play look`). Not built yet: fast-forward, `?debug=1` panel, the "fairness" scenario (section 9).
 
-A **bot that plays the game by itself**, so we can:
+## 1. Commands
 
-1. **Watch** it play (demo).
-2. **Test** the game without a human (find bugs, check balance).
-3. Compare **Low vs High graphics**.
-
-The bot is plain code (if/else rules). **Running it costs no AI credits.**
-
-## 2. How you run it
-
-One short command from the project folder:
+Run from the project folder. The game server and the browser start by themselves.
 
 ```sh
-./play e          # Easy
-./play m          # Medium
-./play h          # Hard
-./play            # no argument = Easy
+./play m                 # bot plays Medium, Low and High graphics, with a window
+./play e | m | h         # Easy | Medium | Hard   (no argument = Easy)
+./play m low             # only Low graphics     (low | high | both, default both)
+./play m both 5          # 5 runs per graphics mode (seeds 1..5)
+./play all high          # Easy + Medium + Hard
+
+./play test              # check EVERY obstacle and power-up, one table at the end
+./play test table-slide  # one check   (use it to re-run a failure)
+./play test hitrules     # one group   (traps hits avoid hitrules powerups cheese graphics)
+./play list              # names of all checks
+
+./play look              # screenshots Day/Night x Low/High + HTML report
 ```
 
-Add graphics and repeat count if you want:
+Options: `--fast` (bot without a window) · `--headed` (test/look with a window) · `--secs 60` (bot run length) · `--profile perfect|good|casual` · `--graphics low|high` (for `test`) · `--prod` (use a production build) · `--no-gpu` · `--browser edge`.
 
-| Command | What it does |
-|---|---|
-| `./play m low` | Medium, Low graphics |
-| `./play m high` | Medium, High graphics |
-| `./play m both` | Medium, both graphics, then compare |
-| `./play m both 5` | same, 5 runs each (different seeds) |
-| `./play all both` | Easy + Medium + Hard, both graphics |
-| `./play m --fast` | no window (headless) |
-| `./play test` | **check every obstacle and power-up** (section 8) |
-| `./play test mousetrap` | check only one thing (use it to re-run a failure) |
+The bot shows a window by default so you can watch. `test` and `look` run without a window unless you add `--headed`.
+Exit code is 0 when nothing FAILED, so it can be used in scripts.
 
-Default when you give no graphics: `both`. Default: opens a window so you can watch.
-
-You never type paths, ports, or browser flags. `./play` handles them.
-
-## 3. How it works
-
-Three parts:
+## 2. How it works
 
 | Part | What it is | Job |
 |---|---|---|
-| **Runner** | Node script (`scripts/autoplay.mjs`), started by `./play` | Opens the browser, starts the game, collects the result |
-| **Remote control** | **CDP** (Chrome DevTools Protocol), built into Chrome and Edge | Lets the runner click, read the screen, and read logs |
-| **Bot** | Code inside the game (`src/autoplay/`), only active with `?autoplay=1` | Looks at the game and presses keys |
+| **Runner** | `scripts/autoplay.mjs` (Node), started by `./play` | opens the browser, loads the game with URL parameters, collects the result |
+| **CDP** | Chrome DevTools Protocol (built into Chrome/Edge) | the runner's "remote control": load a page, read results, take screenshots |
+| **Bot / checks** | `src/autoplay/` inside the game, active **only** with `?autoplay=1` | read the game state and press real keys |
 
 ```
 ./play m low
-   │
-   ▼
-Runner starts the game server and opens Chrome (using the GPU)
-   │   (via CDP)  "start game: Medium, Low graphics, autoplay on"
-   ▼
-Game runs. Every 0.05 s the bot:
-   1. looks at what is ahead (traps, yarn, tables, cheese, power-ups)
-   2. picks the safest lane
-   3. presses a real key: ← → Space ↓
-   4. writes what it did to the log
-   │
-   ▼
-Game over (or time limit)
-   │
-   ▼
-Runner reads the log and prints PASS / FAIL + a summary line
+  → runner starts vite + Chrome (RTX 3060 via VirtualGL)
+  → opens  /?autoplay=1&mode=bot&difficulty=Medium&graphics=low&seed=1 ...
+  → game starts by itself; every 50 ms the bot looks at the obstacles and presses ← → Space ↓
+  → events go to autoplay-logs/<run>.jsonl
+  → game over or time limit → runner prints one line: PASS/WARN/FAIL, survival time, cause of death, score, FPS
 ```
 
-Rules:
+* The bot presses **real keyboard events**, like a player. It never moves the mouse directly.
+* It only **reads** the game. Normal play (no `?autoplay`) is not affected.
+* URL parameters: `autoplay=1 mode=bot|test|look difficulty graphics theme seed profile tickMs maxSeconds test stage speed`.
+* `seed` replaces `Math.random`, so a run with the same seed spawns the same things.
 
-- The bot presses **real keyboard keys**, exactly like a player. It never moves the mouse character directly, so input bugs are tested too.
-- The bot only **reads** game state. It never changes it.
-- Normal play is not affected. The bot loads only when the URL has `?autoplay=1`.
+Files: `src/autoplay/core.js` (parameters, event log) · `bot.js` (strategy) · `tests.js` (the checks) · `AutoplayDriver.jsx` (glue inside the scene) · `scripts/autoplay/*.mjs` (runner, browser, screenshots) · `play` (shortcut).
 
-## 4. Bot strategy (simple)
+## 3. The bot
 
-| Obstacle | Bot does |
+Every tick it scores each of the 3 lanes (danger is bad, cheese and power-ups are good) and moves to the best lane if there is time. If it cannot dodge it jumps or slides at the right moment.
+
+| Thing ahead | Bot does |
 |---|---|
-| `mousetrap` (instant death) | change lane (or jump) |
-| `yarn`, `vacuum`, `book` | change lane or jump |
-| `table`, `pencils` (overhead) | hold ↓ (slide) or change lane |
-| `butter` (slip) | avoid it, plan the lane early |
-| `milkBowl`, `magnet`, `rocket`, multipliers | steer into them |
-| cheese | steer into it when safe |
+| `mousetrap` | lane change, else jump |
+| `yarn`, `vacuum` (its path is predicted), `book` | lane change, else jump |
+| `table`, `pencils` | slide (hold ↓), or lane change |
+| `butter` | avoid, else jump |
+| milk, magnet, rocket, multiplier, cheese | steer into them |
+| while flying / milk shield | ignores obstacles, follows the air cheese |
+| while slipping on butter | cannot change lane |
 
-Each tick the bot gives every lane a score (cheese is good, danger is bad) and moves to the best lane, if it has time. If every lane is blocked, it jumps or slides at the right moment.
+Profiles: `perfect` (no delay), `good` (120 ms reaction, rare mistakes), `casual` (300 ms, misses ~12 % of hazards).
 
-Special cases: during **rocket flight** it follows the air cheese; with **milk shield** it ignores obstacles; during **butter slip** it cannot change lanes (only jump or slide).
+## 4. `./play test` — obstacle and power-up checks
 
-Optional bot levels: `perfect`, `good`, `casual` (reaction delay and mistakes) to answer "is the game fair?" and "how long does a normal player last?".
+Each check starts a fresh game at a fixed speed with **random spawning switched off**, places exactly one obstacle in the mouse's lane, does the planned action, and compares the result with the expected one.
+Expected results come from the design doc and the code. If a check FAILS, either the game has a bug or the expectation is wrong; both are worth knowing.
 
-## 5. Low vs High graphics
-
-They run different code (`highQuality` flag):
-
-| | High | Low |
-|---|---|---|
-| Shadows, SSAO | on | off |
-| Particles | on | off |
-| Rocket fire | particle effect | simple cone |
-| Pixel ratio | 1–1.5 | 1 |
-
-A bug can exist in one mode only, so tests run **both**. The summary shows the **FPS difference**, which proves the Graphics Quality feature helps.
-
-Also tested: switching Low ↔ High **during a run** (`feature.txt` says it must work without restart).
-
-## 6. What gets logged
-
-One file per run in `autoplay-logs/`, one JSON line per event (same format as the Godot logs):
-
-`run_started` → `decision` / `input` (what the bot chose and pressed) → `snapshot` (score, speed, FPS every second) → `hit`, `pickup`, `powerup`, `paused` → `run_finished` (`game_over`, `survived`, `stalled`, `anomaly`, `timeout`, `crashed`).
-
-The log also records the **GPU name**, because FPS numbers only mean something for one GPU.
-
-**Built-in bug detectors** (they would have caught bugs we found by hand):
-
-| Detector | Catches |
+| Group | Checks |
 |---|---|
-| `tunnel` | obstacle passed the player without a collision check |
-| `bigDelta` | a single frame was very long (slow GPU, tab switch) |
-| `timerDrift` | power-up timer changed while paused |
-| `hitWindow` | 2nd hit within 8 s not lethal, or a hit after 8 s lethal |
-| `stalled` | score stopped increasing |
-| `laneJitter` | bot flipping lanes too often (strategy bug) |
-| `cheeseFlood` | too many cheese objects alive (lag) |
+| traps | `mousetrap`: game over within 0.5 s of the hit |
+| hits | `yarn-hit`, `book-hit`, `table-hit`, `pencils-hit`, `vacuum-hit`: exactly 1 hit, game continues · `empty-slot`: invisible cheese slots must never hurt |
+| avoid | `yarn-jump`, `book-jump`, `mousetrap-jump` · `table-slide`, `pencils-slide` · `lane-dodge`: no hit |
+| hitrules | `two-hits` (2 hits in 8 s = game over) · `hit-wait` (9 s later the counter is reset) · `hit-pause` (pause must not reset the counter) |
+| powerups | `milk` (blocks a hit, ~5 s) · `rocket` (ignores ground obstacles, ~10 s) · `magnet` · `multiplier` (x2 points) · `butter` (no lane change ~4 s, speed x1.75) · `toy` · `pause-powerups` (timers freeze while paused) |
+| cheese | `cheese` · `air-cheese-on-ground` and `ground-cheese-in-flight` (cannot be collected) |
+| graphics | `graphics-toggle`: switch Low ↔ High during a run |
 
-## 7. What counts as PASS
-
-| Test | Pass when |
-|---|---|
-| Smoke | runs 60 s, no crash, no anomaly |
-| Fairness | *perfect* bot survives 120 s on Easy and Medium (a death means an unavoidable pattern = game bug) |
-| Obstacle tests | every check in section 8 passes |
-| Graphics | Low and High both pass; toggle mid-run works |
-| Performance | no `tunnel` / `bigDelta`; live cheese under the cap |
-
-Reports (not pass/fail): survival time per difficulty, causes of death, FPS Low vs High.
-
-## 8. Obstacle and power-up tests (`./play test`)
-
-**Goal:** prove that every obstacle and power-up behaves correctly, for example: *hit a mousetrap, the game must end*.
-
-### One command checks everything
-
-```sh
-./play test                # runs ALL checks below, prints one table
-./play test mousetrap      # only one (optional: re-run a single failure)
-./play test traps          # a group: traps | overhead | powerups | hitrules
-```
-
-You do **not** type one command per obstacle. `./play test` runs the whole list and prints a table at the end.
-
-### How one check works
+Example:
 
 ```
-1. Game starts with random spawning OFF.
-2. The test places exactly ONE obstacle in the mouse's lane, ~15 units ahead.
-3. The bot does the planned action (hit it / jump / slide / change lane).
-4. The test compares the result with the expected result.
-5. PASS or FAIL (with what it saw).
-```
-
-This needs a small **test hook** in the game (place obstacle X in lane Y at distance Z). It exists only in test mode (`?autoplay=1&test=...`) and does not affect normal play.
-
-### The checks
-
-Expected results come from reading the code and the design doc. The test confirms them. If a check FAILS, either the game has a bug or the expectation is wrong; both are worth knowing.
-
-**Obstacles: hit it on purpose**
-
-| Check | Bot action | Expected |
-|---|---|---|
-| mousetrap | hit it | game over right away (about 0.5 s) |
-| yarn, vacuum, book | hit it | 1 hit, game continues, cat comes close |
-| table, pencils | hit it (no slide) | 1 hit, game continues |
-
-**Obstacles: avoid it**
-
-| Check | Bot action | Expected |
-|---|---|---|
-| yarn, book | jump over | no hit |
-| table, pencils | slide under (hold ↓) | no hit |
-| any ground obstacle | change lane | no hit |
-
-**Hit rules**
-
-| Check | Expected |
-|---|---|
-| 2 hits within 8 s | game over |
-| 1 hit, wait 9 s, hit again | game continues (hit counter reset) |
-| 1 hit, pause for 20 s, resume, hit again within 8 s of game time | game over (pause does not reset the counter) |
-
-**Power-ups and specials**
-
-| Check | Expected |
-|---|---|
-| milk, then hit yarn | no hit; shield lasts 5 s of game time |
-| rocket, fly through a ground obstacle | no hit; flight lasts 10 s |
-| magnet | cheese in all lanes is pulled in; lasts 8 s |
-| multiplier | cheese worth x2 or x3 for 10 s |
-| butter | lane change blocked for 4 s, speed up |
-| toy | breaks, no damage |
-| pause with each power-up active | its timer freezes, continues after resume |
-| airborne cheese on the ground / ground cheese in flight | cannot be collected |
-
-### Example output
-
-```
-./play test
-
-mousetrap            PASS   game over after 0.5 s
-yarn (hit)           PASS   hits=1, game continues
-table (hit)          FAIL   expected 1 hit, got none        <- a bug (or a wrong expectation)
-table (slide)        PASS   no hit
-2 hits within 8 s    PASS   game over
-hit, wait 9 s, hit   PASS   game continues
-milk + yarn          PASS   no hit
-rocket + yarn        PASS   no hit
+mousetrap                 PASS  game over 0.50 s after the hit
+table-slide               PASS  no hit
+hit-wait                  FAIL  hit counter was 2, should have been reset to 1
 ...
-18 passed, 1 failed   (GPU: NVIDIA GeForce RTX 3060)
+27 passed, 0 warning(s), 0 failed   (GPU: NVIDIA GeForce RTX 3060, via VirtualGL)
 ```
 
-On a FAIL, re-run just that check to look at it:
+**The checks really detect bugs.** Three bugs were put back on purpose and each was caught: hit counter never resets → `hit-wait` FAIL · game clock ignores pause → `hit-pause` FAIL · sliding hit box removed → `table-slide` FAIL.
 
-```sh
-./play test table --headed       # opens a window so you can watch the failing case
-```
+## 5. `./play look` — Day / Night, Low / High
 
-### Watch it by hand (optional dev panel)
+Gameplay is the same at night; only the picture changes, so the bot's result cannot tell you whether it is *visible*. `look` takes screenshots and measures them with plain pixel maths (no AI):
 
-With `?debug=1` the game shows a small panel: **Mousetrap, Yarn, Table, Milk, Rocket, ...**. Click one and it appears in your lane, ahead of you, so you can hit or dodge it yourself. Same test hook as above, but you are the player.
+* stages: main menu · running (trap, yarn, table, book, milk, cheese) · rocket flight · game over
+* each stage in Day/Low, Day/High, Night/Low, Night/High (16 screenshots)
 
-## 9. Cost
-
-| Task | AI credits? |
+| Check | Result |
 |---|---|
-| Running `./play ...` | **No** |
-| Reading logs yourself (`jq`) | **No** |
-| Writing the bot (one time) | Yes |
-| AI agent reading logs and fixing bugs (`autoplay_agent.sh`) | Yes |
+| almost black or one flat colour (nothing rendered) | FAIL |
+| Day looks the same as Night (theme not applied) | FAIL |
+| very dark at night; an object hard to see against its background | WARN |
+| object visible in High but missing in Low | WARN |
+
+Output: `autoplay-logs/look-<time>/report.html` (all screenshots side by side, with the numbers) and `report.json`.
+Numbers say "visible / not broken". Whether it **looks good** is for your eyes: open the report once.
+
+## 6. Logs
+
+One JSON line per event in `autoplay-logs/<run>-<time>.jsonl` (ignored by Git; one file per run, like the Godot logs).
+
+`run_started` → `decision` / `input` (what the bot chose and pressed) → `snapshot` (every second: score, speed, lane, FPS, objects) → `hit`, `pickup`, `cheese`, `powerup`, `near_miss`, `paused`/`resumed` → `game_over` → `run_finished` (`game_over` | `survived` | `pass` | `fail`).
+The log records the GPU name, because FPS numbers only mean something for one GPU.
+
+Built-in detectors (`anomaly` events):
+
+| Detector | Meaning | Result |
+|---|---|---|
+| `tunnel` | an obstacle jumped past the player without a collision test | FAIL |
+| `stalled` | score stopped increasing | FAIL |
+| `laneJitter` | bot flips lanes too often (strategy bug) | FAIL |
+| `nan` | invalid position or speed | FAIL |
+| `cheeseFlood` | more than 40 cheese alive at once | WARN |
+| very slow frames | a frame longer than 50 ms (slow GPU, hitch) | WARN |
+
+Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autoplay-logs/<file>.jsonl`
+
+## 7. Findings so far
+
+1. **Invisible obstacles (fixed).** Autoplay logs showed most deaths were on type `empty`: the invisible slots that only reserve room for cheese still collided with the mouse. Check `empty-slot` failed before the fix and passes after it.
+2. **Cheese flood during rocket flight (open).** Up to ~75 cheese alive at once; every bot run that picks up a rocket reports `cheeseFlood`. Likely the cause of lag in flight mode (see the review: 0.3 s spawn timer, 6 cheese per line).
+3. **Short frame hitches (open).** 5–20 frames over 50 ms per minute in High graphics, most around power-up pickups (first-time shaders/effects?). Not analysed yet.
+4. **Night looks dim (to judge by eye).** In Night/Low the foreground cat is a black silhouette that covers the mouse at the start, and several objects have low contrast. `./play look` flags it as WARN.
+
+## 8. Cost
+
+| Task | AI credits |
+|---|---|
+| `./play ...` | **none** |
+| reading logs / the report yourself | none |
+| asking the AI to analyse logs and fix bugs | yes |
+
+## 9. Not built yet
+
+* **Fairness scenario:** the *perfect* bot must survive 120 s on Easy and Medium for several seeds (a death = unavoidable pattern). The runner can do it today with `./play m both 5 --secs 120 --profile perfect`; it is not a named PASS/FAIL scenario yet.
+* **Fast-forward** (like Godot's `time_scale`). Needs game-time timers first. Never speed up by making one frame longer: that brings back the "obstacle jumps through the player" bug.
+* **`?debug=1` panel** to place obstacles by hand.
+* Same seed → identical log is only approximately true (timers still use real time).
+* A bot death is not automatically a game bug: it may be a weak bot. A *perfect*-bot death on Easy is worth a look.
 
 ## 10. This machine (GPU)
 
-The remote desktop draws WebGL on the **CPU** (about 0–1 FPS). The **RTX 3060** works through VirtualGL. `./play` launches the browser like this automatically:
-
-```sh
-vglrun -d egl google-chrome --use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist
-```
-
-Verified: renderer becomes `NVIDIA GeForce RTX 3060`, about 30–50 FPS with High graphics.
-
-## 11. Build plan
-
-| Phase | What | Check |
-|---|---|---|
-| **0 (done)** | hit rule fix, pause-aware timers, frame delta clamp | lint, build, manual runs |
-| **1** | bot, event log, runner, `./play e/m/h`, low/high/both, logs folder | smoke + fairness on Easy, both graphics |
-| **1b** | test hook + `./play test` (section 8) | all checks run and print one table |
-| **2** | seeded random numbers, game-time timers, fast-forward | same seed gives same log |
-| **3** | all detectors, `?debug=1` panel, agent skill | whole suite green |
-
-Notes:
-
-- **Fast-forward is not proven.** It needs game-time timers first (phase 2). Never speed up by making one frame longer: that brings back the "obstacle jumps through the player" bug.
-- A perfect bot may die at Hard top speed (obstacles only 0.21 s apart). That is a **game finding**, not a bot bug.
-- Measure FPS against `vite preview` (production build), not the dev server.
+The remote desktop draws WebGL on the CPU (0–1 FPS). The RTX 3060 is reachable through VirtualGL, so `./play` launches the browser as
+`vglrun -d egl google-chrome --use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist ...` (renderer `NVIDIA GeForce RTX 3060`, ~50–60 FPS). Use `--no-gpu` to turn this off.
+Without VirtualGL it just starts the browser normally.
