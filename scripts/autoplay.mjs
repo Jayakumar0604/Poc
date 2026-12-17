@@ -4,6 +4,7 @@ import path from 'node:path'
 import { CHECKS, GROUPS } from '../src/autoplay/tests.js'
 import { ensureServer, openBrowser, runPage, cleanup, LOG_DIR, ROOT } from './autoplay/session.mjs'
 import { runLook } from './autoplay/look.mjs'
+import { buildReport } from './autoplay/report.mjs'
 
 const HELP = `Cheese Chase autoplay
 
@@ -11,6 +12,7 @@ const HELP = `Cheese Chase autoplay
   ./play test [name|group|all]            check every obstacle and power-up (groups: ${GROUPS.join(', ')})
   ./play look                             screenshots Day/Night x Low/High + visual report
   ./play list                             list the checks
+  ./play report                           turn autoplay-logs/agent-report.md + the newest screenshots into ONE HTML file
 
 options:
   --fast       headless (no window)        --headed   show the window (test / look run headless by default)
@@ -59,6 +61,11 @@ function verdictOf(run, extraFail = [], { slowFrames = true } = {}) {
 
 async function main() {
   const mode = words[0] === 'test' || words[0] === 'look' || words[0] === 'list' ? words[0] : 'bot'
+  if (words[0] === 'report') {
+    const { out, bytes } = buildReport()
+    console.log(`Report: ${path.relative(ROOT, out)} (${(bytes / 1024).toFixed(0)} KB, one self-contained file)`)
+    return 0
+  }
   if (mode === 'list') {
     for (const c of CHECKS) console.log(`${pad(c.name, 26)}${pad(c.group, 10)}${c.desc}`)
     return 0

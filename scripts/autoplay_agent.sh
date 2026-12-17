@@ -50,7 +50,7 @@ case "$SCOPE" in
   look) TASK="Run only the visual check (./play look) and analyse its report." ;;
 esac
 
-PROMPT="You are the Cheese Chase QA agent. Follow the loaded skill exactly. ${TASK} Triage every FAIL and WARN with evidence before changing code. Fix only clear bugs and verify each fix (re-run the affected check, the whole ./play test, npx oxlint, npx vite build). For anything about difficulty, balance, speed, spawn rates or looks, do NOT change it: explain it and ask me. Do not commit or push. Tell me before each run what you are running, and at the end give the final report from the skill, including a plain verdict on how playable the game is."
+PROMPT="You are the Cheese Chase QA agent. Follow the loaded skill exactly. ${TASK} Triage every FAIL and WARN with evidence before changing code. Fix only clear bugs and verify each fix (re-run the affected check, the whole ./play test, npx oxlint, npx vite build). For anything about difficulty, balance, speed, spawn rates or looks, do NOT change it: explain it and ask me. Write the final report to autoplay-logs/agent-report.md and then run ./play report to build the HTML report (details in the skill). Do not commit or push. Tell me before each run what you are running, and at the end give the final report from the skill, including a plain verdict on how playable the game is."
 if [[ "${#EXTRA[@]}" -gt 0 ]]; then
   PROMPT="${PROMPT} Extra instructions from the user: ${EXTRA[*]}"
 fi

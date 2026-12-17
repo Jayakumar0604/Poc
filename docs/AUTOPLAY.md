@@ -22,6 +22,7 @@ Run from the project folder. The game server and the browser start by themselves
 ./play list              # names of all checks
 
 ./play look              # screenshots Day/Night x Low/High + HTML report
+./play report            # agent's text report + newest screenshots -> one HTML file
 ```
 
 Options: `--fast` (bot without a window) · `--headed` (test/look with a window) · `--secs 60` (bot run length) · `--profile perfect|good|casual` · `--graphics low|high` (for `test`) · `--prod` (use a production build) · `--no-gpu` · `--browser edge`.
@@ -172,6 +173,8 @@ What it does: run the tool → **triage** each FAIL / WARN (re-run it, read the 
 | a new check for the bug it found (must FAIL before the fix, PASS after) | changing what a check expects, or any change of more than ~30 lines |
 
 **Playability verdict.** It runs the *perfect* and *casual* bots on Easy, Medium and Hard (5 seeds each) and says, per difficulty, **Comfortable / Challenging / Too hard / Unfair**, with the numbers: a perfect bot dying on Easy or Medium means an unfair pattern; a casual bot dying within seconds means too hard. The limits it uses are starting points, not facts. If the game is too hard it says so and asks what you want; it does **not** retune the game itself.
+
+At the end it writes `autoplay-logs/agent-report.md` and runs `./play report`, which builds **`autoplay-logs/agent-report.html`**: one self-contained file (the agent's text report, the 16 Day/Night x Low/High screenshots with their verdicts, and the list of what the checks cover). You can open it in a browser or send it as it is. `./play report` costs no AI credits and can be re-run on its own.
 
 It never commits or pushes; it leaves the changes in the working tree and lists the files. Files: `.agents/skills/cheese-chase-autoplay-agent/SKILL.md` (its instructions), `scripts/autoplay_agent.sh`, `agent`.
 **Cost:** the agent uses AI credits (it reads logs and code). `./play` itself does not.

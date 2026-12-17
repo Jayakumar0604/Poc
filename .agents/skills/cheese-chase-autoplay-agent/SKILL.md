@@ -90,6 +90,10 @@ Finish with a plain verdict per difficulty: **Comfortable / Challenging / Too ha
 4. **Decisions needed**: each with options and your recommendation.
 5. **Limits**: what was not measured (e.g. one seed, one GPU, headless only, visual judgement left to the user).
 
+## Where the report goes (always do this)
+
+Write the final report to `autoplay-logs/agent-report.md` (overwrite it; it must describe THIS run only, with today's date). Start with `# Cheese Chase QA report`, then a `## Summary` of 3 to 5 plain lines a non-technical reader understands (what was run, how many checks passed, how playable each difficulty is, what was fixed, what needs a decision), then the sections above. Use Markdown tables, not images. Then run `./play report`: it turns the text report plus the newest `./play look` screenshots into ONE self-contained HTML file, `autoplay-logs/agent-report.html`. Tell the user both file paths. Never write claims you did not measure in this run.
+
 ## Rules
 
 * Do not commit or push. Leave changes in the working tree and list the changed files. Preserve any pre-existing uncommitted changes.
