@@ -144,10 +144,11 @@ Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autop
 ## 7. Findings so far
 
 1. **Invisible obstacles (fixed).** Autoplay logs showed most deaths were on type `empty`: the invisible slots that only reserve room for cheese still collided with the mouse. Check `empty-slot` failed before the fix and passes after it.
-2. **Cheese flood during rocket flight (open).** Up to ~75 cheese alive at once; every bot run that picks up a rocket reports `cheeseFlood`. Likely the cause of lag in flight mode (see the review: 0.3 s spawn timer, 6 cheese per line).
-3. **Short frame hitches (open).** 5–20 frames over 50 ms per minute in High graphics, most around power-up pickups (first-time shaders/effects?). Not analysed yet.
-4. **"Milk bowl hard to see at Night" was a false alarm (corrected).** The look scene had put a table directly in front of the milk bowl (same lane), so the measured box showed the table's back, not the milk. After placing every object in its own clear spot the milk bowl is as visible at Night as in Day (Night 1.59 vs Day 1.53) and the warning is gone. Lesson: a visibility WARN must be confirmed by looking at the cropped region before it is reported.
-5. **The black cat is the cat's artwork, not a night problem.** The cat texture is dark (average 47/255) and the cat looks like a black silhouette in Day too. For the first 4 seconds it runs right behind the mouse and partly covers it (by design). A soft glow was tried on the cat, mouse and milk: the cat stayed black and mouse/milk became about twice as bright as in Day, so it was removed. Making the cat lighter or smaller is a design decision.
+2. **Cheese flood during rocket flight (open, needs a decision).** Up to 83 cheese alive at once (30 bot runs: 29 reported `cheeseFlood`, 273 of 274 warnings while a rocket was active). The code spawns two lines of three cheese every 0.3 s during flight. It may be the cause of lag in flight mode; this has not been measured separately.
+3. **Short frame hitches (open, cause unknown).** 5–22 frames over 50 ms per 90 s run (average FPS stays 58–60). The log only keeps a total count, not when each slow frame happened, so the cause is not known.
+4. **Hard may be too easy (open, needs more runs).** In 5 runs the *casual* bot survived the full 90 s on Hard 3 times (died at 61 s and 46 s otherwise). A bot is not a human player.
+
+The perfect bot survived all 15 runs on Easy, Medium and Hard, so no unavoidable pattern was found.
 
 ## 8. The QA agent (`./agent`)
 
@@ -191,7 +192,14 @@ It never commits or pushes; it leaves the changes in the working tree and lists 
 * Same seed → identical log is only approximately true (timers still use real time).
 * A bot death is not automatically a game bug: it may be a weak bot. A *perfect*-bot death on Easy is worth a look.
 
-## 11. This machine (GPU)
+## 11. Known limits of the tools
+
+* The cat is drawn dark on purpose (its texture is mostly dark grey) and the code keeps it right behind the mouse for the first 4 seconds, so it can partly cover the mouse. The look report does not judge this.
+* `./play look` shows one scene (one seed). A visibility WARN is only a heuristic: open the screenshot and crop the object before trusting it.
+* Bot runs: the "cause of death" field is only filled when the bot actually died.
+* Only 5 seeds, one GPU, no human players.
+
+## 12. This machine (GPU)
 
 The remote desktop draws WebGL on the CPU (0–1 FPS). The RTX 3060 is reachable through VirtualGL, so `./play` launches the browser as
 `vglrun -d egl google-chrome --use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist ...` (renderer `NVIDIA GeForce RTX 3060`, ~50–60 FPS). Use `--no-gpu` to turn this off.

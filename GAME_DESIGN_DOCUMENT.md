@@ -129,15 +129,12 @@ Obstacles are dynamically pooled across an array of 9 continuous track items, re
 
 Cheese serves as both instantaneous score booster and foundational in-game currency:
 
-- **Regular Swiss Cheese:**
-  - Rendered via cached low-poly GLTF geometry with custom roughness and metallic textures.
-  - Hover animation: Sinusoidal floating height `y = y_0 + sin(t * 3.5 + id) * 0.08` with dual-axis axial spin.
-  - Value: **5 points** on ground, **10 points** in flight mode.
-- **Super Golden Cheese:**
-  - Guaranteed spawn on every 11th cheese piece (`coinsSpawned % 11 === 10`).
-  - Pulsates dynamically in scale (`1 + sin(t * 6) * 0.08`).
-  - Value: **20 points** on ground, **25 points** in flight mode.
-  - Collection burst: Emits 32 multi-spectral sparkle motes (`#ffd700`, `#ff6080`, `#00f0ff`, `#ffffff`) with central golden dust puff.
+- **Cheese tiers** (rolled for every piece, `rollCheeseTier`):
+  - **Normal** (80 %): **5 points**.
+  - **Blue** (15 %): **10 points**.
+  - **Golden** (5 %): **20 points**, pulsates in scale (`1 + sin(t * 6) * 0.08`), collection burst of 32 multi-spectral sparkle motes (`#ffd700`, `#ff6080`, `#00f0ff`, `#ffffff`) with a central golden dust puff.
+  - The value is the same on the ground and in flight mode; an active multiplier (x2 / x3) is applied on top.
+- **Look:** cached low-poly GLTF geometry with custom roughness and metallic textures. Hover animation: `y = y_0 + sin(t * 3.5 + id) * 0.08` with dual-axis spin.
 
 ---
 

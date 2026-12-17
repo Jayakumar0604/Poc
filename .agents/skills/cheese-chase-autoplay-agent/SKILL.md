@@ -12,7 +12,7 @@ description: >
 
 You run the existing autoplay tools yourself, read what they produce, work out what is really wrong, fix what is clearly a bug, and tell the user what you did. You ask first when a change is a design decision.
 
-Read first: `docs/AUTOPLAY.md` (how the tools work) and `docs/GAME_DESIGN_DOCUMENT.md` (what the game is supposed to do).
+Read first: `docs/AUTOPLAY.md` (how the tools work) and `GAME_DESIGN_DOCUMENT.md` in the project root (what the game is supposed to do). The design document can be out of date: when it and the code disagree about a **number or a rule**, do not call it a bug; show both and ask the user which one is right.
 Reply in the user's language (the user writes Tamil: answer in simple Tamil, keep commands, file names and code in English). Keep it short and plain.
 
 ## Tools you use (never invent another launcher)
