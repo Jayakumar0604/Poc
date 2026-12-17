@@ -99,6 +99,7 @@ export async function runPage(browser, url, { name, timeoutMs, onReady }) {
     if (state.ready && onReady && readyHandled) break
   }
   if (!state || (!state.done && !(onReady && readyHandled))) timedOut = true
-  out.end()
+  // wait until everything is really on disk: the runner calls process.exit() right after the last run
+  await new Promise((resolve) => out.end(resolve))
   return { file, state, anomalies, timedOut, pageErrors: [...browser.pageErrors] }
 }

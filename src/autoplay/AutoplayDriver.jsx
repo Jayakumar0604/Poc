@@ -301,7 +301,7 @@ export default function AutoplayDriver({ playerRef, obstaclesRef, coinPositions,
     log.stats.p95FrameMs = list.length ? Number(list[Math.floor(list.length * 0.95)].toFixed(1)) : 0
     finish(status, {
       score: bridge.app.score,
-      cause: bridge.app.cause,
+      cause: status === 'game_over' ? bridge.app.cause : undefined, // only a real death has a cause
       cheese: bridge.app.coinCount,
       durationS: Number(snap.t.toFixed(1)),
     })
