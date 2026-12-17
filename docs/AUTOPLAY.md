@@ -146,7 +146,7 @@ Quick looks: `jq -r 'select(.event=="hit") | "\(.gameTime) \(.data.type)"' autop
 1. **Invisible obstacles (fixed).** Autoplay logs showed most deaths were on type `empty`: the invisible slots that only reserve room for cheese still collided with the mouse. Check `empty-slot` failed before the fix and passes after it.
 2. **Cheese flood during rocket flight (open, needs a decision).** Up to 83 cheese alive at once (30 bot runs: 29 reported `cheeseFlood`, 273 of 274 warnings while a rocket was active). The code spawns two lines of three cheese every 0.3 s during flight. It may be the cause of lag in flight mode; this has not been measured separately.
 3. **Short frame hitches (open, cause unknown).** 5–22 frames over 50 ms per 90 s run (average FPS stays 58–60). The log only keeps a total count, not when each slow frame happened, so the cause is not known.
-4. **Hard may be too easy (open, needs more runs).** In 5 runs the *casual* bot survived the full 90 s on Hard 3 times (died at 61 s and 46 s otherwise). A bot is not a human player.
+4. **Hard was too easy for the casual bot (changed).** Before: the casual bot survived 60 s in 4 of 8 runs on Hard (median about 51 s). Hard differed from Easy and Medium only by speed. Now Hard also has more obstacles (60 % -> 72 % of free slots) and fewer helpful pickups (milk 7 -> 4 %, magnet 4 -> 2 %, rocket 3 -> 2 %, cheese 19 -> 15 %). After: casual survived 2 of 8 (median about 40 s, deaths spread over all obstacle types) and the perfect bot still survived 8 of 8, so the track stays fair. Easy and Medium are unchanged. A bot is not a human player: a real player may need a different amount.
 
 The perfect bot survived all 15 runs on Easy, Medium and Hard, so no unavoidable pattern was found.
 

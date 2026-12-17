@@ -81,14 +81,21 @@ const rollCheeseTier = () => {
   return 'golden'
 }
 const chooseMultiplierType = () => Math.random() < 0.65 ? 'multiplier2' : 'multiplier3'
-const chooseSpawnType = () => {
+// What a free track slot turns into (cumulative thresholds on one random number).
+// Hard has more obstacles and fewer helpful pickups (milk shield, magnet, rocket): speed is not the only difference.
+const SPAWN_THRESHOLDS = {
+  normal: { obstacle: 0.4, toy: 0.36, multiplier: 0.33, cheese: 0.14, milk: 0.07, magnet: 0.03 },
+  hard: { obstacle: 0.28, toy: 0.25, multiplier: 0.23, cheese: 0.08, milk: 0.04, magnet: 0.02 },
+}
+const chooseSpawnType = (hard = false) => {
+  const t = hard ? SPAWN_THRESHOLDS.hard : SPAWN_THRESHOLDS.normal
   const rand = Math.random()
-  if (rand > 0.4) return 'obstacle'
-  if (rand > 0.36) return 'toy'
-  if (rand > 0.33) return 'multiplier'
-  if (rand > 0.14) return 'cheese'
-  if (rand > 0.07) return 'milk'
-  if (rand > 0.03) return 'magnet'
+  if (rand > t.obstacle) return 'obstacle'
+  if (rand > t.toy) return 'toy'
+  if (rand > t.multiplier) return 'multiplier'
+  if (rand > t.cheese) return 'cheese'
+  if (rand > t.milk) return 'milk'
+  if (rand > t.magnet) return 'magnet'
   return 'rocket'
 }
 // Cap the per-frame time step. On slow GPUs / software rendering (or after a tab switch)
@@ -879,7 +886,7 @@ function Obstacle({ type, position, obstacleRef, onRocket, highQuality }) {
   )
 }
 
-function Obstacles({ obstaclesRef, active, speedRef, playerRef, coinPositions, cheeseRequests, onRocket, highQuality }) {
+function Obstacles({ obstaclesRef, active, speedRef, playerRef, coinPositions, cheeseRequests, onRocket, highQuality, hard }) {
   const items = useMemo(
     () => Array.from({ length: 9 }, (_, i) => {
       if (i === 1) return { type: 'magnet', x: LANES[1], z: -24 }
@@ -956,7 +963,7 @@ function Obstacles({ obstaclesRef, active, speedRef, playerRef, coinPositions, c
         item.butterTriggered = false
         item.x = randomLane()
         item.vacuumDirection = Math.random() > 0.5 ? 1 : -1
-        const type = chooseSpawnType()
+        const type = chooseSpawnType(hard)
         if (type === 'cheese') {
           item.type = 'empty'
           cheeseRequests.current += 1
@@ -1421,7 +1428,7 @@ function Environment({ active, speedRef }) {
   )
 }
 
-function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseSpeed, maxSpeed, multiplier = 1, invincibleTime, isSlipping, isSlippingRef, magnetActive, sugarRushActive = false, rocketActive, highQuality, showFps, onFps, onScore, onCaught, onButter, onMilk, onMagnet, onRocket, onMultiplier, onCoin }) {
+function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseSpeed, maxSpeed, multiplier = 1, invincibleTime, isSlipping, isSlippingRef, magnetActive, sugarRushActive = false, rocketActive, highQuality, hard = false, showFps, onFps, onScore, onCaught, onButter, onMilk, onMagnet, onRocket, onMultiplier, onCoin }) {
   const player = useRef()
   const cat = useRef()
   const obstacles = useRef([])
@@ -1638,6 +1645,7 @@ function GameScene({ active, isPaused, isCaught, cinematic = false, theme, baseS
         cheeseRequests={cheeseRequests}
         onRocket={onRocket}
         highQuality={highQuality}
+        hard={hard}
       />
       {autoplayParams.enabled && (
         <AutoplayDriver
@@ -2175,6 +2183,7 @@ export default function App() {
           sugarRushActive={sugarRushTime > 0}
           rocketActive={rocketTime > 0}
           highQuality={graphicsQuality === 'high'}
+          hard={settings.difficulty === 'Hard'}
           showFps={showFps}
           onFps={setFps}
           onScore={setScore}
